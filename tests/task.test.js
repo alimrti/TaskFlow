@@ -2,6 +2,7 @@ const { test, before, after, beforeEach } = require("node:test");
 const assert = require("node:assert/strict");
 const mongoose = require("mongoose");
 const bcrypt = require("bcryptjs");
+const jwt = require("jsonwebtoken");
 const { app, Task, User } = require("../src/server");
 
 let server;
@@ -28,8 +29,17 @@ before(async () => {
 beforeEach(async () => {
   await Task.deleteMany({});
   await User.deleteMany({});
-  memberToken = (await register("Member One", "one@example.com")).token;
-  otherToken = (await register("Member Two", "two@example.com")).token;
+  const passwordHash = await bcrypt.hash("strong-password-123", 12);
+  const [member, other] = await User.create([
+    { name: "Member One", email: "one@example.com", passwordHash, role: "Member" },
+    { name: "Member Two", email: "two@example.com", passwordHash, role: "Member" }
+  ]);
+  const secret = process.env.JWT_SECRET || "development-only-change-this-secret";
+  const makeToken = user => jwt.sign(
+    { sub: user._id.toString() }, secret, { expiresIn: "1h", issuer: "taskflow" }
+  );
+  memberToken = makeToken(member);
+  otherToken = makeToken(other);
 });
 
 after(async () => {
@@ -100,7 +110,7 @@ test("TC-08: Admin can list users", async () => {
     name: "Administrator", email: "admin@example.com",
     passwordHash: await bcrypt.hash("admin-password-123", 12), role: "Admin"
   });
-  const token = require("jsonwebtoken").sign({ sub: admin._id.toString() }, process.env.JWT_SECRET || "development-only-change-this-secret", { expiresIn: "1h", issuer: "taskflow" });
+  const token = jwt.sign({ sub: admin._id.toString() }, process.env.JWT_SECRET || "development-only-change-this-secret", { expiresIn: "1h", issuer: "taskflow" });
   const response = await fetch(`${baseURL}/api/users`, { headers: auth(token) });
   assert.equal(response.status, 200);
   const users = await response.json();
